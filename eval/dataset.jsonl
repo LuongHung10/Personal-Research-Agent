@@ -1,0 +1,64 @@
+{
+    "id": "q001",
+    "question": "What is BM25 and how does it differ from vector (semantic) search?",
+    "expected_tools": [
+        "web_search"
+    ],
+    "expected_keywords": [
+        "BM25",
+        "term frequency"
+    ],
+    "expected_sources": [],
+    "tags": [
+        "example",
+        "web"
+    ]
+}
+{
+    "id": "q002",
+    "question": "What is Reciprocal Rank Fusion and why is it used in hybrid search?",
+    "expected_tools": [
+        "web_search"
+    ],
+    "expected_keywords": [
+        "rank",
+        "fusion"
+    ],
+    "expected_sources": [],
+    "tags": [
+        "example",
+        "web"
+    ]
+}
+{
+    "id": "q003",
+    "question": "Why does a cross-encoder reranker improve retrieval precision compared with a bi-encoder?",
+    "expected_tools": [
+        "web_search"
+    ],
+    "expected_keywords": [
+        "cross-encoder"
+    ],
+    "expected_sources": [],
+    "tags": [
+        "example",
+        "web"
+    ]
+}
+{
+    "id": "q004",
+    "question": "REPLACE ME: a question that your own PDFs can answer",
+    "expected_tools": [
+        "search_documents"
+    ],
+    "expected_keywords": [
+        "a phrase the answer must contain"
+    ],
+    "expected_sources": [
+        "your_file.pdf"
+    ],
+    "tags": [
+        "example",
+        "documents"
+    ]
+}
