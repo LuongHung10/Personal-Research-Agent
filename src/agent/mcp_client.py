@@ -97,11 +97,3 @@ async def get_tools(refresh: bool = False) -> list[Any]:
 
 async def get_tools_by_name() -> dict[str, Any]:
     return {t.name: t for t in await get_tools()}
-
-
-async def call_tool(name: str, **kwargs: Any) -> Any:
-    """Call a single MCP tool by name."""
-    tools = await get_tools_by_name()
-    if name not in tools:
-        raise KeyError(f"MCP tool '{name}' not found. Available: {sorted(tools)}")
-    return await tools[name].ainvoke(kwargs)

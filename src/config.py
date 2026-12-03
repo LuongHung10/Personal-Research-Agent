@@ -37,7 +37,6 @@ class Settings(BaseSettings):
     table_name: str = "document_chunks"
     embedding_model: str = "BAAI/bge-small-en-v1.5"
     embedding_dim: int = 384  # must match embedding_model
-    embedding_use_gpu: bool = True  # falls back to CPU automatically if no CUDA
     embedding_batch_size: int = 64
     chunk_size: int = 1200  # target chars per chunk (whole sentences are never cut)
     chunk_overlap: int = 200  # chars of trailing whole sentences repeated in the next chunk
@@ -80,7 +79,6 @@ class Settings(BaseSettings):
 
     # --- Observability -----------------------------------------------------
     log_level: str = "INFO"
-    log_json: bool = False
     # Langfuse tracing is enabled automatically when both keys are set.
     langfuse_public_key: str = ""
     langfuse_secret_key: str = ""

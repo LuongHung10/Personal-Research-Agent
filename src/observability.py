@@ -1,85 +1,49 @@
 from __future__ import annotations
 
-import functools
-import inspect
-import json
 import logging
 import os
 import sys
-import time
-from typing import Any, Callable
+from typing import Any
 
 from src.config import settings
 
 logger = logging.getLogger(__name__)
 
-_configured = False
 _tracing_enabled = False
 
 
-class JsonFormatter(logging.Formatter):
-    def format(self, record: logging.LogRecord) -> str:
-        payload: dict[str, Any] = {
-            "ts": self.formatTime(record, "%Y-%m-%dT%H:%M:%S%z"),
-            "level": record.levelname,
-            "logger": record.name,
-            "message": record.getMessage(),
-        }
-        if record.exc_info:
-            payload["exc"] = self.formatException(record.exc_info)
-        return json.dumps(payload, ensure_ascii=False)
-
-
 def setup_logging() -> None:
-    """Configure root logging once. Logs go to stderr (stdout is reserved for
-    MCP stdio servers)."""
-    global _configured
-    if _configured:
-        return
+    """Log to stderr (stdout is reserved for the MCP stdio servers)."""
     handler = logging.StreamHandler(sys.stderr)
-    handler.setFormatter(
-        JsonFormatter()
-        if settings.log_json
-        else logging.Formatter("%(asctime)s %(levelname)-7s %(name)s: %(message)s")
-    )
+    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)-7s %(name)s: %(message)s"))
     root = logging.getLogger()
     root.handlers[:] = [handler]
     root.setLevel(settings.log_level.upper())
     for noisy in ("httpx", "httpcore", "psycopg", "urllib3", "mcp"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
-    _configured = True
 
 
-# --------------------------------------------------------------------------- #
-# Langfuse
-# --------------------------------------------------------------------------- #
 def setup_tracing() -> bool:
-    """Enable Langfuse tracing when LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY are set.
+    """Enable Langfuse when both LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY are set.
 
-    The Langfuse SDK reads its configuration from environment variables, so the
-    values loaded from .env are exported here. Returns True when tracing is on.
+    The Langfuse SDK reads its config from environment variables, so the values
+    loaded from .env are exported here.
     """
     global _tracing_enabled
+    _tracing_enabled = False
     if not (settings.langfuse_public_key and settings.langfuse_secret_key):
-        _tracing_enabled = False
         return False
     os.environ["LANGFUSE_PUBLIC_KEY"] = settings.langfuse_public_key
     os.environ["LANGFUSE_SECRET_KEY"] = settings.langfuse_secret_key
-    os.environ["LANGFUSE_HOST"] = settings.langfuse_host
-    os.environ["LANGFUSE_BASE_URL"] = settings.langfuse_host
+    os.environ["LANGFUSE_HOST"] = os.environ["LANGFUSE_BASE_URL"] = settings.langfuse_host
     try:
         import langfuse.langchain  # noqa: F401  (fail early if the package is missing)
     except ImportError:
         logger.warning("Langfuse keys are set but the 'langfuse' package is not installed")
-        _tracing_enabled = False
         return False
     _tracing_enabled = True
     logger.info("Langfuse tracing enabled (host=%s)", settings.langfuse_host)
     return True
-
-
-def tracing_enabled() -> bool:
-    return _tracing_enabled
 
 
 def run_config(
@@ -92,83 +56,36 @@ def run_config(
 ) -> dict[str, Any]:
     """Config for `graph.ainvoke(..., config=run_config("research"))`.
 
-    Adds a fresh Langfuse callback handler (one per run, so each run is one
-    trace) when tracing is enabled. Always sets the run name and recursion limit.
+    Adds a fresh Langfuse callback handler per run (one run = one trace) when tracing is on.
     """
-    meta: dict[str, Any] = dict(metadata)
-    config: dict[str, Any] = {"run_name": name, "recursion_limit": 40, "metadata": meta}
+    config: dict[str, Any] = {"run_name": name, "recursion_limit": 40, "metadata": dict(metadata)}
     if _tracing_enabled:
         from langfuse.langchain import CallbackHandler
 
         config["callbacks"] = [CallbackHandler()]
-        if session_id:
-            meta["langfuse_session_id"] = session_id
-        if user_id:
-            meta["langfuse_user_id"] = user_id
-        if tags:
-            meta["langfuse_tags"] = tags
+        for key, value in (("session_id", session_id), ("user_id", user_id), ("tags", tags)):
+            if value:
+                config["metadata"][f"langfuse_{key}"] = value
     return config
 
 
-def flush_tracing() -> None:
-    """Send buffered traces now (call at the end of scripts and evals)."""
+def _langfuse_call(method: str) -> None:
     if _tracing_enabled:
         try:
             from langfuse import get_client
 
-            get_client().flush()
+            getattr(get_client(), method)()
         except Exception:  # noqa: BLE001
-            logger.exception("Langfuse flush failed")
+            logger.exception("Langfuse %s failed", method)
+
+
+def flush_tracing() -> None:
+    """Send buffered traces now (end of scripts and evals)."""
+    _langfuse_call("flush")
 
 
 def shutdown_tracing() -> None:
-    if _tracing_enabled:
-        try:
-            from langfuse import get_client
-
-            get_client().shutdown()
-        except Exception:  # noqa: BLE001
-            logger.exception("Langfuse shutdown failed")
-
-
-# --------------------------------------------------------------------------- #
-# Misc
-# --------------------------------------------------------------------------- #
-def get_logger(name: str) -> logging.Logger:
-    setup_logging()
-    return logging.getLogger(name)
-
-
-def timed(name: str | None = None) -> Callable:
-    """Decorator that logs the duration of a sync or async function."""
-
-    def decorator(fn: Callable) -> Callable:
-        label = name or fn.__qualname__
-        log = logging.getLogger("timing")
-
-        if inspect.iscoroutinefunction(fn):
-
-            @functools.wraps(fn)
-            async def async_wrapper(*args: Any, **kwargs: Any):
-                start = time.perf_counter()
-                try:
-                    return await fn(*args, **kwargs)
-                finally:
-                    log.info("%s took %.2fs", label, time.perf_counter() - start)
-
-            return async_wrapper
-
-        @functools.wraps(fn)
-        def wrapper(*args: Any, **kwargs: Any):
-            start = time.perf_counter()
-            try:
-                return fn(*args, **kwargs)
-            finally:
-                log.info("%s took %.2fs", label, time.perf_counter() - start)
-
-        return wrapper
-
-    return decorator
+    _langfuse_call("shutdown")
 
 
 def init() -> None:

@@ -17,60 +17,21 @@ logger = logging.getLogger(__name__)
 _schema_ready = False
 
 
-def _onnx_providers() -> list[str]:
-    """CUDA if requested and available, otherwise CPU."""
-    if settings.embedding_use_gpu:
-        try:
-            import onnxruntime as ort
-
-            if "CUDAExecutionProvider" in ort.get_available_providers():
-                return ["CUDAExecutionProvider", "CPUExecutionProvider"]
-            logger.warning(
-                "GPU requested but this onnxruntime build has no CUDA support "
-                "(install fastembed-gpu). Using CPU."
-            )
-        except ImportError:
-            logger.warning("onnxruntime not importable; using CPU")
-    return ["CPUExecutionProvider"]
-
-
-def _active_provider(fastembed_model) -> str:
-    """The provider the ONNX session really runs on. onnxruntime silently falls back to
-    CPU when the CUDA libraries cannot be loaded, so asking for CUDA proves nothing."""
-    try:
-        return fastembed_model.model.model.get_providers()[0]  
-    except Exception: 
-        return "unknown"
-
-
-def _log_device(kind: str, name: str, model) -> None:
-    active = _active_provider(model)
-    if settings.embedding_use_gpu and active == "CPUExecutionProvider":
-        logger.warning(
-            "%s %s runs on the CPU: the CUDA libraries could not be loaded (your onnxruntime-gpu "
-            "needs a matching CUDA toolkit and cuDNN 9). Everything still works. Set "
-            "EMBEDDING_USE_GPU=false to silence this.", kind, name,
-        )
-    else:
-        logger.info("%s %s runs on %s", kind, name, active)
+_CPU = ["CPUExecutionProvider"]  # small models: CPU is fast enough and needs no CUDA setup
 
 
 @lru_cache(maxsize=1)
 def _embedder():
     from fastembed import TextEmbedding
 
-    model = TextEmbedding(model_name=settings.embedding_model, providers=_onnx_providers())
-    _log_device("Embedding model", settings.embedding_model, model)
-    return model
+    return TextEmbedding(model_name=settings.embedding_model, providers=_CPU)
 
 
 @lru_cache(maxsize=1)
 def _reranker():
     from fastembed.rerank.cross_encoder import TextCrossEncoder
 
-    model = TextCrossEncoder(model_name=settings.reranker_model, providers=_onnx_providers())
-    _log_device("Reranker", settings.reranker_model, model)
-    return model
+    return TextCrossEncoder(model_name=settings.reranker_model, providers=_CPU)
 
 
 def embed_passages(texts: list[str]) -> list[list[float]]:
@@ -125,6 +86,7 @@ def _connect() -> psycopg.Connection:
     conn = psycopg.connect(**settings.pg_conninfo)
     register_vector(conn)
     return conn
+
 
 def upsert_chunks(
     ids: list[str], texts: list[str], metadatas: list[dict[str, Any]]

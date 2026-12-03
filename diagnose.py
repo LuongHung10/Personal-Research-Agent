@@ -29,8 +29,7 @@ def check_config():
 
     key = settings.anthropic_api_key
     return (f"model={settings.llm_model}, api_key={'set (' + key[:7] + '...)' if key else 'MISSING'}, "
-            f"db={settings.postgres_host}:{settings.postgres_port}, data_dir={settings.data_dir}, "
-            f"gpu_requested={settings.embedding_use_gpu}")
+            f"db={settings.postgres_host}:{settings.postgres_port}, data_dir={settings.data_dir}")
 
 
 def check_postgres():
@@ -80,10 +79,10 @@ async def check_claude():
 
 
 async def check_mcp():
-    from src.agent.mcp_client import call_tool, mcp_session
+    from src.agent.mcp_client import mcp_session
 
     async with mcp_session() as tools:
-        out = await call_tool("list_documents")
+        out = await next(t for t in tools if t.name == "list_documents").ainvoke({})
         return f"tools={sorted(t.name for t in tools)}, list_documents -> {str(out)[:80]}"
 
 

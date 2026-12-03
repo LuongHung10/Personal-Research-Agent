@@ -11,7 +11,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from src.config import settings
-from src.observability import init, run_config, shutdown_tracing, timed
+from src.observability import init, run_config, shutdown_tracing
 
 init()
 logger = logging.getLogger(__name__)
@@ -89,7 +89,6 @@ async def health() -> dict:
 
 
 @app.post("/research", response_model=ResearchResponse)
-@timed("api.research")
 async def research(req: ResearchRequest) -> ResearchResponse:
     from src.agent.graph import graph
 
